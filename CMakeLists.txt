@@ -25,6 +25,12 @@ add_library(game_rules STATIC
   src/tic_tac_toe_ai.h
   src/tic_tac_toe_game.cc
   src/tic_tac_toe_game.h
+  src/checkers_ai.h src/checkers_ai.cpp
+  src/checkers_game.h src/checkers_game.cpp
+  src/chess_ai.h src/chess_ai.cpp
+  src/chess_game.h src/chess_game.cpp
+
+
 )
 target_include_directories(game_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
@@ -37,6 +43,8 @@ add_executable(marble_solitaire
   src/tic_tac_toe_widget.cc
   src/tic_tac_toe_widget.h
   assets/assets.qrc
+  src/checkers_widget.h src/checkers_widget.cpp
+  src/chess_board_widget.h src/chess_board_widget.cpp
 )
 target_link_libraries(marble_solitaire PRIVATE
   game_rules

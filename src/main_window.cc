@@ -19,11 +19,17 @@
 #include <QString>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <cstddef>
+#include <QAbstractButton>
 
+#include "checkers_ai.h"
+#include "checkers_widget.h"
 #include "marble_board_widget.h"
 #include "marble_game.h"
 #include "tic_tac_toe_ai.h"
 #include "tic_tac_toe_widget.h"
+#include "chess_ai.h"
+#include "chess_board_widget.h"
 
 namespace {
 
@@ -64,6 +70,25 @@ constexpr TileOption kScaleOptions[] = {
     {nullptr, "3x", 3},
     };
 
+// Who the person plays against.
+constexpr TileOption kChessOpponentOptions[] = {
+    {nullptr, "2 Players", 0},
+    {nullptr, "vs Computer", 1},
+    };
+
+// See chess::Difficulty in chess_ai.h.
+constexpr TileOption kChessDifficultyOptions[] = {
+    {nullptr, "Easy", 0},
+    {nullptr, "Normal", 1},
+    {nullptr, "Hard", 2},
+    };
+
+// See chess::Color in chess_game.h. Only used against the computer.
+constexpr TileOption kChessSideOptions[] = {
+    {nullptr, "White", 0},
+    {nullptr, "Black", 1},
+    };
+
 // Whether the computer plays marble solitaire. The ids are the
 // marble::AutoPlayMode values; see marble_game.h.
 constexpr TileOption kAutoPlayOptions[] = {
@@ -81,8 +106,9 @@ constexpr TileOption kOpponentOptions[] = {
     {nullptr, "vs CPU", kVsCpuId},
     };
 
-// How well the computer plays tic-tac-toe. The ids are the
-// tictactoe::Difficulty values; see tic_tac_toe_ai.h.
+// How well the computer plays tic-tac-toe and checkers. The ids are the
+// tictactoe::Difficulty and checkers::Difficulty values, which are the same;
+// see tic_tac_toe_ai.h and checkers_ai.h.
 constexpr TileOption kDifficultyOptions[] = {
     {nullptr, "Easy", 0},
     {nullptr, "Normal", 1},
@@ -134,6 +160,97 @@ QToolButton* CreateTile(const TileOption& option, int icon_side,
     return button;
 }
 
+// Adds a caption and a row of exclusive tiles to `layout`, with the tile
+// whose id is `default_id` checked. Returns the group that owns the tiles.
+template <std::size_t N>
+QButtonGroup* AddTileRow(QVBoxLayout* layout, QWidget* page,
+                         const QString& caption,
+                         const TileOption (&options)[N], int default_id) {
+    QLabel* label = new QLabel(caption, page);
+    label->setAlignment(Qt::AlignCenter);
+
+    QButtonGroup* group = new QButtonGroup(page);
+    group->setExclusive(true);
+
+    QHBoxLayout* row = new QHBoxLayout;
+    for (const TileOption& option : options) {
+        row->addWidget(CreateTile(option, kNoIcon, group, page));
+    }
+    group->button(default_id)->setChecked(true);
+
+    layout->addWidget(label);
+    layout->addLayout(row);
+    return group;
+}
+
+// The tiles that choose a game's opponent. The pointers are owned by the page
+// they were created on.
+struct OpponentControls {
+    QButtonGroup* opponent_group = nullptr;
+    QButtonGroup* difficulty_group = nullptr;
+    QWidget* difficulty_container = nullptr;
+};
+
+// Adds the "2 Player" / "vs CPU" tiles to `layout` and, below them, the
+// difficulty tiles, which are shown only while "vs CPU" is chosen.
+// `cpu_note` says who plays which side.
+OpponentControls AddOpponentControls(QWidget* page, QVBoxLayout* layout,
+                                     const QString& cpu_note) {
+    OpponentControls controls;
+
+    QLabel* opponent_label = new QLabel(QObject::tr("Opponent:"), page);
+    opponent_label->setAlignment(Qt::AlignCenter);
+
+    controls.opponent_group = new QButtonGroup(page);
+    controls.opponent_group->setExclusive(true);
+
+    QHBoxLayout* opponent_layout = new QHBoxLayout;
+    for (const TileOption& option : kOpponentOptions) {
+        opponent_layout->addWidget(
+            CreateTile(option, kNoIcon, controls.opponent_group, page));
+    }
+    controls.opponent_group->button(0)->setChecked(true);
+
+    // Difficulty only matters against the CPU, so its controls live in a
+    // container that is shown only while "vs CPU" is chosen.
+    controls.difficulty_container = new QWidget(page);
+    QVBoxLayout* difficulty_layout =
+        new QVBoxLayout(controls.difficulty_container);
+    difficulty_layout->setContentsMargins(0, 0, 0, 0);
+
+    QLabel* note_label = new QLabel(cpu_note, controls.difficulty_container);
+    note_label->setAlignment(Qt::AlignCenter);
+
+    QLabel* difficulty_label =
+        new QLabel(QObject::tr("CPU difficulty:"), controls.difficulty_container);
+    difficulty_label->setAlignment(Qt::AlignCenter);
+
+    controls.difficulty_group = new QButtonGroup(page);
+    controls.difficulty_group->setExclusive(true);
+
+    QHBoxLayout* difficulty_tiles = new QHBoxLayout;
+    for (const TileOption& option : kDifficultyOptions) {
+        difficulty_tiles->addWidget(CreateTile(option, kNoIcon,
+                                               controls.difficulty_group,
+                                               controls.difficulty_container));
+    }
+    controls.difficulty_group->button(1)->setChecked(true);
+
+    difficulty_layout->addWidget(note_label);
+    difficulty_layout->addWidget(difficulty_label);
+    difficulty_layout->addLayout(difficulty_tiles);
+    controls.difficulty_container->setVisible(false);
+
+    QObject::connect(controls.opponent_group->button(kVsCpuId),
+                     &QAbstractButton::toggled, controls.difficulty_container,
+                     &QWidget::setVisible);
+
+    layout->addWidget(opponent_label);
+    layout->addLayout(opponent_layout);
+    layout->addWidget(controls.difficulty_container);
+    return controls;
+}
+
 // Gives `widget` its own QGraphicsOpacityEffect pinned to fully transparent.
 // Called at page-construction time so nothing flashes at full opacity
 // before the intro animation gets a chance to run.
@@ -180,6 +297,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     stacked_widget_->addWidget(CreateTicTacToePage());
     stacked_widget_->addWidget(CreateMarbleBoardPage());
     stacked_widget_->addWidget(CreateMarbleGamePage());
+    stacked_widget_->addWidget(CreateCheckersSetupPage());
+    stacked_widget_->addWidget(CreateCheckersPage());
+    stacked_widget_->addWidget(CreateChessSetupPage());
+    stacked_widget_->addWidget(CreateChessGamePage());
 
     ShowPage(Page::kMain);
 
@@ -208,12 +329,25 @@ QWidget* MainWindow::CreateMainPage() {
         new QPushButton(tr("Start Marble Solitaire Game"), page);
     play_marble_button_->setStyleSheet("font-size: 14px; padding: 8px;");
 
+    play_checkers_button_ = new QPushButton(tr("Play Checkers"), page);
+    play_checkers_button_->setStyleSheet("font-size: 14px; padding: 8px;");
+
+    play_chess_button_ = new QPushButton(tr("Play Chess"), page);
+    play_chess_button_->setStyleSheet("font-size: 14px; padding: 8px;");
+
+
+
+
+
+
     // Each of these starts fully transparent; PlayIntroAnimation() fades
     // them in once the window is first shown.
     AttachHiddenOpacityEffect(greeting_decoration_label_);
     AttachHiddenOpacityEffect(greeting_label_);
     AttachHiddenOpacityEffect(play_tic_tac_toe_button_);
     AttachHiddenOpacityEffect(play_marble_button_);
+    AttachHiddenOpacityEffect(play_checkers_button_);
+    AttachHiddenOpacityEffect(play_chess_button_);
 
     layout->addStretch();
     layout->addWidget(greeting_decoration_label_);
@@ -221,11 +355,17 @@ QWidget* MainWindow::CreateMainPage() {
     layout->addSpacing(20);
     layout->addWidget(play_tic_tac_toe_button_);
     layout->addWidget(play_marble_button_);
+    layout->addWidget(play_checkers_button_);
+    layout->addWidget(play_chess_button_);
 
     connect(play_tic_tac_toe_button_, &QPushButton::clicked, this,
             &MainWindow::ShowChooseFirstPlayerPage);
     connect(play_marble_button_, &QPushButton::clicked, this,
             &MainWindow::ShowMarbleBoardPage);
+    connect(play_checkers_button_, &QPushButton::clicked, this,
+            &MainWindow::ShowCheckersSetupPage);
+    connect(play_chess_button_, &QPushButton::clicked, this,
+            &MainWindow::ShowChessSetupPage);
 
     return page;
 }
@@ -238,51 +378,6 @@ QWidget* MainWindow::CreateChooseFirstPlayerPage() {
     title->setAlignment(Qt::AlignCenter);
     title->setStyleSheet("font-size: 22px; font-weight: bold;");
 
-    QLabel* opponent_label = new QLabel(tr("Opponent:"), page);
-    opponent_label->setAlignment(Qt::AlignCenter);
-
-    opponent_group_ = new QButtonGroup(page);
-    opponent_group_->setExclusive(true);
-
-    QHBoxLayout* opponent_layout = new QHBoxLayout;
-    for (const TileOption& option : kOpponentOptions) {
-        opponent_layout->addWidget(
-            CreateTile(option, kNoIcon, opponent_group_, page));
-    }
-    opponent_group_->button(0)->setChecked(true);
-
-    // Difficulty only matters against the CPU, so its controls live in a
-    // container that is shown only while "vs CPU" is chosen.
-    difficulty_container_ = new QWidget(page);
-    QVBoxLayout* difficulty_layout = new QVBoxLayout(difficulty_container_);
-    difficulty_layout->setContentsMargins(0, 0, 0, 0);
-
-    QLabel* cpu_note =
-        new QLabel(tr("You play X. The CPU plays O."), difficulty_container_);
-    cpu_note->setAlignment(Qt::AlignCenter);
-
-    QLabel* difficulty_label =
-        new QLabel(tr("CPU difficulty:"), difficulty_container_);
-    difficulty_label->setAlignment(Qt::AlignCenter);
-
-    difficulty_group_ = new QButtonGroup(page);
-    difficulty_group_->setExclusive(true);
-
-    QHBoxLayout* difficulty_tiles = new QHBoxLayout;
-    for (const TileOption& option : kDifficultyOptions) {
-        difficulty_tiles->addWidget(
-            CreateTile(option, kNoIcon, difficulty_group_, difficulty_container_));
-    }
-    difficulty_group_->button(1)->setChecked(true);
-
-    difficulty_layout->addWidget(cpu_note);
-    difficulty_layout->addWidget(difficulty_label);
-    difficulty_layout->addLayout(difficulty_tiles);
-    difficulty_container_->setVisible(false);
-
-    connect(opponent_group_->button(kVsCpuId), &QAbstractButton::toggled,
-            difficulty_container_, &QWidget::setVisible);
-
     choose_x_button_ = new QPushButton(tr("X goes first"), page);
     choose_o_button_ = new QPushButton(tr("O goes first"), page);
     choose_x_button_->setStyleSheet("font-size: 16px; padding: 12px;");
@@ -292,9 +387,11 @@ QWidget* MainWindow::CreateChooseFirstPlayerPage() {
     layout->addStretch();
     layout->addWidget(title);
     layout->addSpacing(20);
-    layout->addWidget(opponent_label);
-    layout->addLayout(opponent_layout);
-    layout->addWidget(difficulty_container_);
+    const OpponentControls controls = AddOpponentControls(
+        page, layout, tr("You play X. The CPU plays O."));
+    opponent_group_ = controls.opponent_group;
+    difficulty_group_ = controls.difficulty_group;
+    difficulty_container_ = controls.difficulty_container;
     layout->addSpacing(20);
     layout->addWidget(choose_x_button_);
     layout->addWidget(choose_o_button_);
@@ -478,6 +575,92 @@ QWidget* MainWindow::CreateMarbleGamePage() {
     return page;
 }
 
+QWidget* MainWindow::CreateCheckersSetupPage() {
+    QWidget* page = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QLabel* title = new QLabel(tr("Checkers"), page);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 22px; font-weight: bold;");
+
+    checkers_setup_back_button_ = new QPushButton(tr("Back"), page);
+    checkers_start_button_ = new QPushButton(tr("Start Game"), page);
+
+    QHBoxLayout* button_layout = new QHBoxLayout;
+    button_layout->addWidget(checkers_setup_back_button_);
+    button_layout->addWidget(checkers_start_button_);
+
+    layout->addStretch();
+    layout->addWidget(title);
+    layout->addSpacing(20);
+    const OpponentControls controls = AddOpponentControls(
+        page, layout, tr("You play Black and move first. The CPU plays Red."));
+    checkers_opponent_group_ = controls.opponent_group;
+    checkers_difficulty_group_ = controls.difficulty_group;
+    checkers_difficulty_container_ = controls.difficulty_container;
+    layout->addSpacing(20);
+    layout->addLayout(button_layout);
+    layout->addStretch();
+
+    connect(checkers_setup_back_button_, &QPushButton::clicked, this,
+            &MainWindow::ShowMainPage);
+    connect(checkers_start_button_, &QPushButton::clicked, this,
+            &MainWindow::StartCheckersGame);
+
+    return page;
+}
+
+QWidget* MainWindow::CreateCheckersPage() {
+    QWidget* page = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QLabel* title = new QLabel(tr("Checkers"), page);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 20px; font-weight: bold;");
+
+    checkers_ = new CheckersWidget(page);
+
+    checkers_status_label_ = new QLabel(tr("Black's turn"), page);
+    checkers_status_label_->setAlignment(Qt::AlignCenter);
+    checkers_status_label_->setStyleSheet(
+        "font-size: 16px; font-weight: bold; padding: 6px;");
+
+    checkers_back_button_ = new QPushButton(tr("Back"), page);
+    checkers_reset_button_ = new QPushButton(tr("Reset Board"), page);
+
+    QHBoxLayout* button_layout = new QHBoxLayout;
+    button_layout->addWidget(checkers_back_button_);
+    button_layout->addWidget(checkers_reset_button_);
+
+    layout->addWidget(title);
+    layout->addWidget(checkers_, 1);
+    layout->addWidget(checkers_status_label_);
+    layout->addLayout(button_layout);
+
+    // Back returns to the setup page so the opponent can be changed.
+    connect(checkers_back_button_, &QPushButton::clicked, this,
+            &MainWindow::ShowCheckersSetupPage);
+
+    // A reset keeps the opponent choice.
+    connect(checkers_reset_button_, &QPushButton::clicked, this,
+            [this]() { checkers_->ResetBoard(); });
+
+    connect(checkers_, &CheckersWidget::StatusChanged, checkers_status_label_,
+            &QLabel::setText);
+
+    return page;
+}
+
+void MainWindow::StartCheckersGame() {
+    // The difficulty group ids are the enum values; see checkers_ai.h.
+    const bool vs_cpu = checkers_opponent_group_->checkedId() == kVsCpuId;
+    checkers_->SetOpponent(vs_cpu,
+                           static_cast<checkers::Difficulty>(
+                               checkers_difficulty_group_->checkedId()));
+    checkers_->ResetBoard();
+    ShowPage(Page::kCheckers);
+}
+
 void MainWindow::StartMarbleGame() {
     marble_result_headline_label_->clear();
     marble_result_detail_label_->clear();
@@ -537,6 +720,8 @@ void MainWindow::ShowChooseFirstPlayerPage() {
 
 void MainWindow::ShowMarbleBoardPage() { ShowPage(Page::kMarbleBoard); }
 
+void MainWindow::ShowCheckersSetupPage() { ShowPage(Page::kCheckersSetup); }
+
 void MainWindow::StartGameWithX() { StartTicTacToe(true); }
 
 void MainWindow::StartGameWithO() { StartTicTacToe(false); }
@@ -570,6 +755,10 @@ void MainWindow::PlayIntroAnimation() {
         BuildFadeInAnimation(play_tic_tac_toe_button_, kIntroStaggerMs * 2));
     group->addAnimation(
         BuildFadeInAnimation(play_marble_button_, kIntroStaggerMs * 3));
+    group->addAnimation(
+        BuildFadeInAnimation(play_checkers_button_, kIntroStaggerMs * 4));
+    group->addAnimation(
+        BuildFadeInAnimation(play_chess_button_, kIntroStaggerMs * 4));
 
     // Once every widget has finished fading in, start the decoration's
     // continuous pulse.
@@ -595,3 +784,156 @@ void MainWindow::StartGreetingPulse() {
     pulse->setLoopCount(-1);  // Repeats for as long as the window is open.
     pulse->start(QAbstractAnimation::DeleteWhenStopped);
 }
+
+QWidget* MainWindow::CreateChessSetupPage() {
+    QWidget* page = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QLabel* title = new QLabel(tr("Chess Setup"), page);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 22px; font-weight: bold;");
+    layout->addStretch();
+    layout->addWidget(title);
+    layout->addSpacing(10);
+
+    chess_opponent_group_ =
+        AddTileRow(layout, page, tr("Opponent:"), kChessOpponentOptions, 0);
+    layout->addSpacing(20);
+    chess_difficulty_group_ = AddTileRow(
+        layout, page, tr("Computer difficulty:"), kChessDifficultyOptions, 1);
+    layout->addSpacing(20);
+    chess_side_group_ =
+        AddTileRow(layout, page, tr("You play:"), kChessSideOptions, 0);
+    layout->addSpacing(20);
+
+    QPushButton* back_button = new QPushButton(tr("Back"), page);
+    QPushButton* start_button = new QPushButton(tr("Start Game"), page);
+    QHBoxLayout* button_layout = new QHBoxLayout;
+    button_layout->addWidget(back_button);
+    button_layout->addWidget(start_button);
+    layout->addLayout(button_layout);
+    layout->addStretch();
+
+    connect(back_button, &QPushButton::clicked, this,
+            &MainWindow::ShowMainPage);
+    connect(start_button, &QPushButton::clicked, this,
+            &MainWindow::StartChessGame);
+
+    // Difficulty and side only matter against the computer.
+    connect(chess_opponent_group_->button(1), &QAbstractButton::toggled, this,
+            &MainWindow::SetChessComputerOptionsEnabled);
+    SetChessComputerOptionsEnabled(false);
+
+    return page;
+}
+
+QWidget* MainWindow::CreateChessGamePage() {
+    QWidget* page = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QLabel* title = new QLabel(tr("Chess"), page);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 20px; font-weight: bold;");
+
+    chess_board_ = new ChessBoardWidget(page);
+
+    chess_status_label_ = new QLabel(tr("White's turn"), page);
+    chess_status_label_->setAlignment(Qt::AlignCenter);
+    chess_status_label_->setStyleSheet(
+        "font-size: 16px; font-weight: bold; padding: 6px;");
+
+    chess_result_headline_label_ = new QLabel(page);
+    chess_result_headline_label_->setAlignment(Qt::AlignCenter);
+    chess_result_headline_label_->setStyleSheet(
+        "font-size: 20px; font-weight: bold;");
+    chess_result_headline_label_->setMinimumHeight(kResultLabelMinimumHeight);
+
+    chess_result_detail_label_ = new QLabel(page);
+    chess_result_detail_label_->setAlignment(Qt::AlignCenter);
+    chess_result_detail_label_->setStyleSheet("font-size: 14px;");
+    chess_result_detail_label_->setMinimumHeight(kResultLabelMinimumHeight);
+
+    QPushButton* back_button = new QPushButton(tr("Back"), page);
+    QPushButton* new_game_button = new QPushButton(tr("New Game"), page);
+    QHBoxLayout* button_layout = new QHBoxLayout;
+    button_layout->addWidget(back_button);
+    button_layout->addWidget(new_game_button);
+
+    layout->addWidget(title);
+    layout->addWidget(chess_board_, 1);
+    layout->addWidget(chess_status_label_);
+    layout->addWidget(chess_result_headline_label_);
+    layout->addWidget(chess_result_detail_label_);
+    layout->addLayout(button_layout);
+
+    // Back returns to the setup page; New Game replays the same setup.
+    connect(back_button, &QPushButton::clicked, this,
+            &MainWindow::ShowChessSetupPage);
+    connect(new_game_button, &QPushButton::clicked, this,
+            &MainWindow::StartChessGame);
+    connect(chess_board_, &ChessBoardWidget::StatusChanged,
+            chess_status_label_, &QLabel::setText);
+    connect(chess_board_, &ChessBoardWidget::GameOver, this,
+            &MainWindow::ShowChessResult);
+
+    return page;
+}
+
+void MainWindow::SetChessComputerOptionsEnabled(bool enabled) {
+    for (QAbstractButton* button : chess_difficulty_group_->buttons()) {
+        button->setEnabled(enabled);
+    }
+    for (QAbstractButton* button : chess_side_group_->buttons()) {
+        button->setEnabled(enabled);
+    }
+}
+
+void MainWindow::StartChessGame() {
+    chess_result_headline_label_->clear();
+    chess_result_detail_label_->clear();
+
+    // The button group ids are the enum values; see chess_ai.h and
+    // chess_game.h.
+    ChessSettings settings;
+    settings.vs_computer = chess_opponent_group_->checkedId() == 1;
+    settings.difficulty =
+        static_cast<chess::Difficulty>(chess_difficulty_group_->checkedId());
+    settings.human_color =
+        static_cast<chess::Color>(chess_side_group_->checkedId());
+    chess_board_->StartGame(settings);
+    ShowPage(Page::kChessGame);
+}
+
+void MainWindow::ShowChessResult(chess::GameStatus status) {
+    QString headline;
+    QString detail;
+    switch (status) {
+    case chess::GameStatus::kCheckmateWhiteWins:
+        headline = tr("Checkmate!");
+        detail = tr("White wins");
+        break;
+    case chess::GameStatus::kCheckmateBlackWins:
+        headline = tr("Checkmate!");
+        detail = tr("Black wins");
+        break;
+    case chess::GameStatus::kStalemate:
+        headline = tr("Stalemate");
+        detail = tr("The player to move has no legal move: a draw");
+        break;
+    case chess::GameStatus::kDrawInsufficientMaterial:
+        headline = tr("Draw");
+        detail = tr("Neither side has enough pieces to checkmate");
+        break;
+    case chess::GameStatus::kDrawFiftyMoveRule:
+        headline = tr("Draw");
+        detail = tr("Fifty moves without a capture or pawn move");
+        break;
+    case chess::GameStatus::kInProgress:
+    case chess::GameStatus::kCheck:
+        return;
+    }
+    chess_result_headline_label_->setText(headline);
+    chess_result_detail_label_->setText(detail);
+}
+
+void MainWindow::ShowChessSetupPage() { ShowPage(Page::kChessSetup); }

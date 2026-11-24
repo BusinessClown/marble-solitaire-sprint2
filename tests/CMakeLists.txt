@@ -18,6 +18,10 @@ add_executable(game_tests
   marble_solver_test.cpp
   tic_tac_toe_ai_test.cpp
   tic_tac_toe_game_test.cc
+  checkers_ai_test.cpp
+  checkers_game_test.cpp
+  chess_ai_test.cpp
+  chess_game_test.cpp
 )
 target_link_libraries(game_tests PRIVATE
   game_rules

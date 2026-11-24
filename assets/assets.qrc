@@ -7,5 +7,6 @@
         <file>diamond.png</file>
         <file>triangle.png</file>
         <file>marble_sprites.png</file>
+        <file>checkers_sprites.png</file>
     </qresource>
 </RCC>

@@ -4,13 +4,16 @@
 #include <QMainWindow>
 
 #include "marble_game.h"
+#include "chess_game.h"
 
+class ChessBoardWidget;          // With the other forward declarations.
 class QButtonGroup;
 class QLabel;
 class QPushButton;
 class QShowEvent;
 class QStackedWidget;
 class QWidget;
+class CheckersWidget;
 class MarbleBoardWidget;
 class TicTacToeWidget;
 
@@ -41,6 +44,10 @@ private:
         kTicTacToe = 2,
         kMarbleBoard = 3,
         kMarbleGame = 4,
+        kCheckersSetup = 5,
+        kCheckers = 6,
+        kChessSetup = 7,
+        kChessGame = 8,
     };
 
 private slots:
@@ -48,6 +55,7 @@ private slots:
     void ShowMainPage();
     void ShowChooseFirstPlayerPage();
     void ShowMarbleBoardPage();
+    void ShowCheckersSetupPage();
 
     // "Who goes first?" page.
     void StartGameWithX();
@@ -55,7 +63,16 @@ private slots:
 
     void StartMarbleGame();
 
+    // Checkers setup page.
+    void StartCheckersGame();
+
     void ShowMarbleResult(marble::Outcome outcome);
+
+    // Chess.
+    void ShowChessSetupPage();
+    void StartChessGame();
+    void ShowChessResult(chess::GameStatus status);
+    void SetChessComputerOptionsEnabled(bool enabled);
 
 private:
     // Page builders. Each is called once from the constructor and returns a
@@ -65,6 +82,10 @@ private:
     QWidget* CreateTicTacToePage();
     QWidget* CreateMarbleBoardPage();
     QWidget* CreateMarbleGamePage();
+    QWidget* CreateCheckersSetupPage();
+    QWidget* CreateCheckersPage();
+    QWidget* CreateChessSetupPage();
+    QWidget* CreateChessGamePage();
 
     // Shows one page and logs the transition.
     void ShowPage(Page page);
@@ -88,6 +109,8 @@ private:
     QLabel* greeting_decoration_label_ = nullptr;
     QPushButton* play_tic_tac_toe_button_ = nullptr;
     QPushButton* play_marble_button_ = nullptr;
+    QPushButton* play_checkers_button_ = nullptr;
+    QPushButton* play_chess_button_ = nullptr;
 
     // True once PlayIntroAnimation() has run, so showEvent() does not
     // replay it on subsequent show events.
@@ -119,6 +142,31 @@ private:
     QPushButton* marble_game_back_button_ = nullptr;
     QLabel* marble_result_headline_label_ = nullptr;
     QLabel* marble_result_detail_label_ = nullptr;
+
+    // Checkers setup page.
+    QButtonGroup* checkers_opponent_group_ = nullptr;
+    QButtonGroup* checkers_difficulty_group_ = nullptr;
+    QWidget* checkers_difficulty_container_ = nullptr;  // Shown only when vs CPU.
+    QPushButton* checkers_setup_back_button_ = nullptr;
+    QPushButton* checkers_start_button_ = nullptr;
+
+    // Checkers game page.
+    CheckersWidget* checkers_ = nullptr;
+    QLabel* checkers_status_label_ = nullptr;
+    QPushButton* checkers_back_button_ = nullptr;
+    QPushButton* checkers_reset_button_ = nullptr;
+
+    // Chess setup page.
+    QButtonGroup* chess_opponent_group_ = nullptr;
+    QButtonGroup* chess_difficulty_group_ = nullptr;
+    QButtonGroup* chess_side_group_ = nullptr;
+
+    // Chess game page.
+    ChessBoardWidget* chess_board_ = nullptr;
+    QLabel* chess_status_label_ = nullptr;
+    QLabel* chess_result_headline_label_ = nullptr;
+    QLabel* chess_result_detail_label_ = nullptr;
+
 };
 
 #endif  // MARBLE_SOLITAIRE_SRC_MAIN_WINDOW_H_
