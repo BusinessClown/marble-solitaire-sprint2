@@ -9,7 +9,10 @@
 #include <QPixmap>
 #include <QPointF>
 #include <QWidget>
+#include <string>
+#include <QString>
 
+#include "marble_recording.h"
 #include "marble_game.h"
 
 class QHideEvent;
@@ -44,9 +47,49 @@ public:
     void StartGame(marble::BoardShape shape, marble::StartPosition start,
                    marble::BoardScale scale, marble::AutoPlayMode auto_play);
 
+    // Turns recording on or off for the next StartGame().
+    void SetRecordingEnabled(bool enabled);
+
+    // Where recordings are written. Not owned; must outlive this widget.
+    // With no store, nothing is recorded.
+    void SetRecordingStore(marble::RecordingStore* store);
+
+    // Shuffles the marbles and holes. Does nothing while a jump is animating,
+    // after the game is over, during a replay, or if no shuffle leaves a legal
+    // jump.
+    void RandomizeBoard();
+
+    // Plays `recording` back by itself, one event at a time. Clicks are
+    // ignored until the next StartGame().
+    void StartReplay(const marble::Recording& recording);
+
+    // Cancels animations, effects, selection, auto play, recording and replay.
+    void ResetPlayState();
+    void BeginRecording(marble::BoardShape shape, marble::BoardScale scale);
+    void AppendRecordedEvent(marble::RecordedEvent event);
+    void RecordMove(const marble::Move& move);
+    void RecordRandomize(unsigned int seed,
+                         const std::vector<std::string>& layout);
+    void PlayReplayStep();
+
+    // Recording.
+    bool is_recording_enabled_ = false;
+    bool is_recording_ = false;  // A recording is open for the current game.
+    marble::RecordingStore* recording_store_ = nullptr;
+    marble::Recording recording_;
+
+    // Replay.
+    bool is_replaying_ = false;
+    marble::Recording replay_;
+    std::size_t next_replay_event_ = 0;
+
 signals:
     // Emitted once when no marble can move any more.
     void GameOver(marble::Outcome outcome);
+
+    // Emitted before each replayed event. `step` counts from 0 (the starting
+    // position) to `total`.
+    void ReplayProgress(int step, int total, const QString& description);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -179,5 +222,9 @@ private:
     QTimer* effect_timer_ = nullptr;
     QElapsedTimer frame_clock_;
 };
+
+
+
+
 
 #endif  // MARBLE_SOLITAIRE_SRC_MARBLE_BOARD_WIDGET_H_

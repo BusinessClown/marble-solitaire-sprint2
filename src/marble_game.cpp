@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <random>
 #include <vector>
+#include <string>
 
 namespace marble {
 namespace {
@@ -170,7 +171,10 @@ DirectionSet DirectionsFor(int columns_per_spot) {
     return {kSquareDirections.data(), kSquareDirections.size()};
 }
 
+
+
 }  // namespace
+
 
 Game::Game() {
     Reset(BoardShape::kEnglish, StartPosition::kStandard, BoardScale::kStandard);
@@ -312,6 +316,54 @@ Outcome Game::FinalOutcome() const {
     default:
         return Outcome::kFiveOrMoreLeft;
     }
+}
+
+std::vector<std::string> Game::LayoutRows()  {
+    std::vector<std::string> rows;
+    rows.reserve(static_cast<std::size_t>(rows_));
+    for (int row = 0; row < rows_; ++row) {
+        std::string line(static_cast<std::size_t>(cols_), kLayoutOffBoard);
+        for (int col = 0; col < cols_; ++col) {
+            if (spots_[row][col] == Spot::kMarble) {
+                line[col] = kLayoutMarble;
+            } else if (spots_[row][col] == Spot::kEmpty) {
+                line[col] = kLayoutEmpty;
+            }
+        }
+        rows.push_back(line);
+    }
+    return rows;
+}
+
+bool Game::ApplyLayout(const std::vector<std::string>& rows) {
+    if (rows.size() != static_cast<std::size_t>(rows_)) {
+        return false;
+    }
+    // Validate everything first so a bad layout changes nothing.
+    for (int row = 0; row < rows_; ++row) {
+        if (rows[row].size() != static_cast<std::size_t>(cols_)) {
+            return false;
+        }
+        for (int col = 0; col < cols_; ++col) {
+            const char ch = rows[row][col];
+            const bool is_on_board = spots_[row][col] != Spot::kOffBoard;
+            const bool is_valid = is_on_board
+                                      ? (ch == kLayoutMarble || ch == kLayoutEmpty)
+                                      : ch == kLayoutOffBoard;
+            if (!is_valid) {
+                return false;
+            }
+        }
+    }
+    for (int row = 0; row < rows_; ++row) {
+        for (int col = 0; col < cols_; ++col) {
+            if (spots_[row][col] != Spot::kOffBoard) {
+                spots_[row][col] =
+                    rows[row][col] == kLayoutMarble ? Spot::kMarble : Spot::kEmpty;
+            }
+        }
+    }
+    return true;
 }
 
 }  // namespace marble

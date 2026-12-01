@@ -3,8 +3,11 @@
 
 #include <array>
 #include <vector>
+#include <string>
 
 namespace marble {
+
+
 
 // Board shapes. The values must match the ids given to the tiles in
 // kBoardOptions in main_window.cc.
@@ -118,6 +121,19 @@ public:
     // Position of the hole that was empty when the game started.
     Position start_hole() const { return start_hole_; }
 
+    // Overrides the starting hole, for restoring a recorded game.
+    void set_start_hole(const Position& hole) { start_hole_ = hole; }
+
+    // Describes the board as one string per row, using kLayoutOffBoard,
+    // kLayoutMarble and kLayoutEmpty.
+    std::vector<std::string> LayoutRows() ;
+
+    // Replaces the marbles and empty holes with those in `rows`, which must
+    // have the format and the board shape that LayoutRows() reports. Returns
+    // false and changes nothing otherwise. Leaves captured_count() and
+    // start_hole() alone.
+    bool ApplyLayout(const std::vector<std::string>& rows);
+
     // Number of marbles currently on the board.
     int MarblesLeft() const;
 
@@ -136,6 +152,15 @@ private:
     int captured_count_ = 0;
     Position start_hole_;
 };
+
+// Characters used by Game::LayoutRows() and Game::ApplyLayout().
+constexpr char kLayoutOffBoard = '.';
+constexpr char kLayoutMarble = 'O';
+constexpr char kLayoutEmpty = '_';
+
+
+
+
 
 }  // namespace marble
 

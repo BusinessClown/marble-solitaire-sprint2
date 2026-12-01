@@ -21,7 +21,16 @@
 #include <QVBoxLayout>
 #include <cstddef>
 #include <QAbstractButton>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <QCheckBox>
+#include <QDir>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QStringList>
 
+#include "checkable_combo_box.h"
 #include "checkers_ai.h"
 #include "checkers_widget.h"
 #include "marble_board_widget.h"
@@ -282,9 +291,15 @@ QAbstractAnimation* BuildFadeInAnimation(QWidget* widget, int delay_ms) {
     return sequence;
 }
 
+std::filesystem::path MarbleRecordingDirectory() {
+    const QString base =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return std::filesystem::u8path(
+        QDir(base).filePath("marble_recordings").toStdString());
+}
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(QWidget* parent): QMainWindow(parent), marble_recordings_(MarbleRecordingDirectory()) {
     setWindowTitle(tr("Fun Fun Games"));
     resize(kWindowWidth, kWindowHeight);
 
@@ -301,6 +316,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     stacked_widget_->addWidget(CreateCheckersPage());
     stacked_widget_->addWidget(CreateChessSetupPage());
     stacked_widget_->addWidget(CreateChessGamePage());
+     stacked_widget_->addWidget(CreateMarbleReplayPage());  // Page 9.
 
     ShowPage(Page::kMain);
 
@@ -334,11 +350,6 @@ QWidget* MainWindow::CreateMainPage() {
 
     play_chess_button_ = new QPushButton(tr("Play Chess"), page);
     play_chess_button_->setStyleSheet("font-size: 14px; padding: 8px;");
-
-
-
-
-
 
     // Each of these starts fully transparent; PlayIntroAnimation() fades
     // them in once the window is first shown.
@@ -505,6 +516,9 @@ QWidget* MainWindow::CreateMarbleBoardPage() {
     }
     auto_play_group_->button(0)->setChecked(true);
 
+    marble_record_checkbox_ = new QCheckBox(tr("Record this game"), page);
+    marble_replay_button_ = new QPushButton(tr("Replay Recorded Games"), page);
+
     marble_back_button_ = new QPushButton(tr("Back"), page);
     marble_start_button_ = new QPushButton(tr("Start Game"), page);
 
@@ -525,6 +539,9 @@ QWidget* MainWindow::CreateMarbleBoardPage() {
     layout->addSpacing(20);
     layout->addWidget(auto_play_label);
     layout->addLayout(auto_play_layout);
+    layout->addSpacing(10);
+    layout->addWidget(marble_record_checkbox_);
+    layout->addWidget(marble_replay_button_);
     layout->addLayout(button_layout);
     layout->addStretch();
 
@@ -532,6 +549,8 @@ QWidget* MainWindow::CreateMarbleBoardPage() {
             &MainWindow::ShowMainPage);
     connect(marble_start_button_, &QPushButton::clicked, this,
             &MainWindow::StartMarbleGame);
+    connect(marble_replay_button_, &QPushButton::clicked, this,
+            &MainWindow::ShowMarbleReplayPage);
 
     return page;
 }
@@ -546,6 +565,9 @@ QWidget* MainWindow::CreateMarbleGamePage() {
 
     marble_board_ = new MarbleBoardWidget(page);
 
+    marble_board_->SetRecordingStore(&marble_recordings_);
+    marble_randomize_button_ = new QPushButton(tr("Randomize"), page);
+
     marble_game_back_button_ = new QPushButton(tr("Back"), page);
 
     marble_result_headline_label_ = new QLabel(page);
@@ -559,18 +581,28 @@ QWidget* MainWindow::CreateMarbleGamePage() {
     marble_result_detail_label_->setStyleSheet("font-size: 14px;");
     marble_result_detail_label_->setMinimumHeight(kResultLabelMinimumHeight);
 
+
+
     layout->addWidget(title);
     layout->addWidget(marble_board_, 1);
+    layout->addWidget(marble_randomize_button_);
     layout->addWidget(marble_result_headline_label_);
     layout->addWidget(marble_result_detail_label_);
     layout->addWidget(marble_game_back_button_);
 
+
     // Back returns to the setup page so a different board can be chosen.
     connect(marble_game_back_button_, &QPushButton::clicked, this,
-            &MainWindow::ShowMarbleBoardPage);
+            &MainWindow::LeaveMarbleGame);
 
     connect(marble_board_, &MarbleBoardWidget::GameOver, this,
             &MainWindow::ShowMarbleResult);
+
+    connect(marble_randomize_button_, &QPushButton::clicked, marble_board_,
+            &MarbleBoardWidget::RandomizeBoard);
+
+    connect(marble_board_, &MarbleBoardWidget::ReplayProgress, this,
+            &MainWindow::ShowReplayProgress);
 
     return page;
 }
@@ -662,6 +694,9 @@ void MainWindow::StartCheckersGame() {
 }
 
 void MainWindow::StartMarbleGame() {
+    is_marble_replay_ = false;
+    marble_randomize_button_->setVisible(true);
+    marble_board_->SetRecordingEnabled(marble_record_checkbox_->isChecked());
     marble_result_headline_label_->clear();
     marble_result_detail_label_->clear();
 
@@ -934,6 +969,141 @@ void MainWindow::ShowChessResult(chess::GameStatus status) {
     }
     chess_result_headline_label_->setText(headline);
     chess_result_detail_label_->setText(detail);
+}
+
+QWidget* MainWindow::CreateMarbleReplayPage() {
+    QWidget* page = new QWidget;
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QLabel* title = new QLabel(tr("Recorded Games"), page);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size: 22px; font-weight: bold;");
+
+    QLabel* hint = new QLabel(
+        tr("Pick a game to replay. Tick the box beside any games you want to "
+           "delete."),
+        page);
+    hint->setAlignment(Qt::AlignCenter);
+    hint->setWordWrap(true);
+
+    marble_recording_combo_ = new CheckableComboBox(page);
+
+    marble_replay_message_label_ = new QLabel(page);
+    marble_replay_message_label_->setAlignment(Qt::AlignCenter);
+    marble_replay_message_label_->setWordWrap(true);
+
+    marble_replay_start_button_ = new QPushButton(tr("Replay Selected"), page);
+    marble_replay_delete_button_ = new QPushButton(tr("Delete Checked"), page);
+    QPushButton* back_button = new QPushButton(tr("Back"), page);
+
+    QHBoxLayout* button_layout = new QHBoxLayout;
+    button_layout->addWidget(back_button);
+    button_layout->addWidget(marble_replay_delete_button_);
+    button_layout->addWidget(marble_replay_start_button_);
+
+    layout->addStretch();
+    layout->addWidget(title);
+    layout->addWidget(hint);
+    layout->addSpacing(10);
+    layout->addWidget(marble_recording_combo_);
+    layout->addWidget(marble_replay_message_label_);
+    layout->addSpacing(10);
+    layout->addLayout(button_layout);
+    layout->addStretch();
+
+    connect(back_button, &QPushButton::clicked, this,
+            &MainWindow::ShowMarbleBoardPage);
+    connect(marble_replay_start_button_, &QPushButton::clicked, this,
+            &MainWindow::StartMarbleReplay);
+    connect(marble_replay_delete_button_, &QPushButton::clicked, this,
+            &MainWindow::DeleteCheckedRecordings);
+
+    return page;
+}
+
+void MainWindow::RefreshMarbleRecordings() {
+    marble_recording_combo_->clear();
+    for (const std::string& id : marble_recordings_.ListIds()) {
+        const std::optional<marble::Recording> recording =
+            marble_recordings_.Load(id);
+        if (!recording.has_value()) {
+            continue;
+        }
+        // The tile ids in kBoardOptions are the BoardShape values.
+        const QString shape = QString::fromUtf8(
+            kBoardOptions[static_cast<int>(recording->shape)].label);
+        const QString text =
+            tr("%1 - %2 (%3 steps)")
+                .arg(QString::fromStdString(recording->started_at), shape)
+                .arg(static_cast<int>(recording->events.size()));
+        marble_recording_combo_->AddCheckableItem(text,
+                                                  QString::fromStdString(id));
+    }
+
+    const bool has_recordings = marble_recording_combo_->count() > 0;
+    marble_recording_combo_->setEnabled(has_recordings);
+    marble_replay_start_button_->setEnabled(has_recordings);
+    marble_replay_delete_button_->setEnabled(has_recordings);
+    marble_replay_message_label_->setText(
+        has_recordings ? QString()
+                       : tr("No recorded games yet. Tick \"Record this game\" "
+                            "before starting one."));
+}
+
+void MainWindow::ShowMarbleReplayPage() {
+    RefreshMarbleRecordings();
+    ShowPage(Page::kMarbleReplay);
+}
+
+void MainWindow::StartMarbleReplay() {
+    const std::string id = marble_recording_combo_->CurrentId().toStdString();
+    const std::optional<marble::Recording> recording =
+        marble_recordings_.Load(id);
+    if (!recording.has_value()) {
+        marble_replay_message_label_->setText(
+            tr("That recording could not be opened."));
+        return;
+    }
+    marble_result_headline_label_->clear();
+    marble_result_detail_label_->clear();
+    is_marble_replay_ = true;
+    marble_randomize_button_->setVisible(false);
+    marble_board_->StartReplay(*recording);
+    ShowPage(Page::kMarbleGame);
+}
+
+void MainWindow::DeleteCheckedRecordings() {
+    const QStringList ids = marble_recording_combo_->CheckedIds();
+    if (ids.isEmpty()) {
+        marble_replay_message_label_->setText(
+            tr("Tick the box beside a game to delete it."));
+        return;
+    }
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Delete Recordings"),
+        tr("Delete %n recorded game(s)?", nullptr, ids.size()));
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+    for (const QString& id : ids) {
+        marble_recordings_.Delete(id.toStdString());
+    }
+    RefreshMarbleRecordings();
+}
+
+void MainWindow::LeaveMarbleGame() {
+    if (is_marble_replay_) {
+        ShowMarbleReplayPage();
+    } else {
+        ShowMarbleBoardPage();
+    }
+}
+
+void MainWindow::ShowReplayProgress(int step, int total,
+                                    const QString& description) {
+    marble_result_headline_label_->setText(
+        tr("Step %1 of %2").arg(step).arg(total));
+    marble_result_detail_label_->setText(description);
 }
 
 void MainWindow::ShowChessSetupPage() { ShowPage(Page::kChessSetup); }

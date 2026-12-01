@@ -1,4 +1,6 @@
 #include "marble_board_widget.h"
+#include "marble_randomizer.h"
+#include "marble_solver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +24,12 @@
 #include <QVariant>
 #include <QVariantAnimation>
 
-#include "marble_solver.h"
+
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <QDateTime>
 
 namespace {
 
@@ -120,6 +127,22 @@ MarbleBoardWidget::MarbleBoardWidget(QWidget* parent)
     BuildCaptureSlots();
 }
 
+void MarbleBoardWidget::ResetPlayState() {
+    move_animation_->stop();
+    auto_play_timer_->stop();
+    is_animating_ = false;
+    is_game_over_ = false;
+    is_recording_ = false;
+    is_replaying_ = false;
+    slide_progress_ = 0.0;
+    exit_progress_ = 0.0;
+    StopEffects();
+    ClearSelection();
+    auto_play_ = marble::AutoPlayMode::kOff;
+    planned_moves_.clear();
+    next_planned_move_ = 0;
+}
+
 void MarbleBoardWidget::StartGame(marble::BoardShape shape,
                                   marble::StartPosition start,
                                   marble::BoardScale scale,
@@ -148,6 +171,133 @@ void MarbleBoardWidget::StartGame(marble::BoardShape shape,
         ScheduleAutoMove();
     }
 }
+
+
+void MarbleBoardWidget::SetRecordingEnabled(bool enabled) {
+    is_recording_enabled_ = enabled;
+}
+
+void MarbleBoardWidget::SetRecordingStore(marble::RecordingStore* store) {
+    recording_store_ = store;
+}
+
+void MarbleBoardWidget::BeginRecording(marble::BoardShape shape,
+                                       marble::BoardScale scale) {
+    is_recording_ = is_recording_enabled_ && recording_store_ != nullptr;
+    if (!is_recording_) {
+        return;
+    }
+    const QDateTime now = QDateTime::currentDateTime();
+    recording_ = marble::Recording();
+    recording_.id = now.toString("yyyy-MM-dd_HH-mm-ss-zzz").toStdString();
+    recording_.started_at = now.toString("yyyy-MM-dd HH:mm:ss").toStdString();
+    recording_.shape = shape;
+    recording_.scale = scale;
+    recording_.start_hole = game_.start_hole();
+    recording_.initial_layout = game_.LayoutRows();
+}
+
+// The file is rewritten after every event, so nothing is lost if the player
+// leaves mid-game.
+void MarbleBoardWidget::AppendRecordedEvent(marble::RecordedEvent event) {
+    if (!is_recording_) {
+        return;
+    }
+    recording_.events.push_back(std::move(event));
+    if (!recording_store_->Save(recording_)) {
+        qWarning() << "Could not save recording"
+                   << QString::fromStdString(recording_.id);
+    }
+}
+
+void MarbleBoardWidget::RecordMove(const marble::Move& move) {
+    marble::RecordedEvent event;
+    event.type = marble::RecordedEventType::kMove;
+    event.move = move;
+    AppendRecordedEvent(std::move(event));
+}
+
+void MarbleBoardWidget::RecordRandomize(
+    unsigned int seed, const std::vector<std::string>& layout) {
+    marble::RecordedEvent event;
+    event.type = marble::RecordedEventType::kRandomize;
+    event.seed = seed;
+    event.layout = layout;
+    AppendRecordedEvent(std::move(event));
+}
+
+void MarbleBoardWidget::RandomizeBoard() {
+    if (is_animating_ || is_game_over_ || is_replaying_) {
+        return;
+    }
+    const unsigned int seed = QRandomGenerator::global()->generate();
+    const std::optional<marble::RandomizeResult> result =
+        marble::Randomize(&game_, seed);
+    if (!result.has_value()) {
+        return;
+    }
+    ClearSelection();
+    if (auto_play_ == marble::AutoPlayMode::kWin) {
+        // The old winning line no longer fits this board.
+        planned_moves_ = marble::FindBestSolution(game_).moves;
+        next_planned_move_ = 0;
+    }
+    RecordRandomize(result->seed, result->layout);
+    update();
+}
+
+void MarbleBoardWidget::StartReplay(const marble::Recording& recording) {
+    ResetPlayState();
+
+    game_.Reset(recording.shape, marble::StartPosition::kStandard,
+                recording.scale);
+    if (!game_.ApplyLayout(recording.initial_layout)) {
+        qWarning() << "Recording does not match its board shape.";
+        emit ReplayProgress(0, 0, tr("This recording could not be replayed."));
+        BuildCaptureSlots();
+        update();
+        return;
+    }
+    game_.set_start_hole(recording.start_hole);
+
+    replay_ = recording;
+    next_replay_event_ = 0;
+    is_replaying_ = true;
+    BuildCaptureSlots();
+    update();
+    emit ReplayProgress(0, static_cast<int>(replay_.events.size()),
+                        tr("Starting position"));
+    ScheduleAutoMove();
+}
+
+void MarbleBoardWidget::PlayReplayStep() {
+    if (next_replay_event_ >= replay_.events.size()) {
+        return;
+    }
+    const marble::RecordedEvent& event = replay_.events[next_replay_event_];
+    ++next_replay_event_;
+    const int step = static_cast<int>(next_replay_event_);
+    const int total = static_cast<int>(replay_.events.size());
+
+    if (event.type == marble::RecordedEventType::kMove) {
+        emit ReplayProgress(step, total, tr("Jump"));
+        StartMoveAnimation(event.move);  // Schedules the next step when done.
+        return;
+    }
+
+    // A randomization is applied as the exact board it produced.
+    if (!game_.ApplyLayout(event.layout)) {
+        qWarning() << "Recorded randomization does not fit the board.";
+        return;
+    }
+    ClearSelection();
+    emit ReplayProgress(step, total,
+                        tr("Randomized (seed %1)").arg(event.seed));
+    update();
+    ScheduleAutoMove();
+}
+
+
 
 void MarbleBoardWidget::BuildCaptureSlots() {
     // The ring must clear the farthest spot from the board's centre.
@@ -382,7 +532,7 @@ void MarbleBoardWidget::paintEvent(QPaintEvent* event) {
 
 void MarbleBoardWidget::mousePressEvent(QMouseEvent* event) {
     // While the computer is playing, the board is watch-only.
-    if (auto_play_ != marble::AutoPlayMode::kOff || is_animating_ ||
+    if (auto_play_ != marble::AutoPlayMode::kOff || is_replaying_ || is_animating_ ||
         is_game_over_ || event->button() != Qt::LeftButton) {
         return;
     }
@@ -429,6 +579,7 @@ void MarbleBoardWidget::StartMoveAnimation(marble::Move move) {
         return;
     }
 
+    RecordMove(move);
     // The game now has the origin and jumped holes empty, which is what the
     // widget draws under the moving marbles.
     animated_move_ = move;
@@ -452,21 +603,21 @@ void MarbleBoardWidget::FinishMoveAnimation() {
 }
 
 void MarbleBoardWidget::ScheduleAutoMove() {
-    if (auto_play_ != marble::AutoPlayMode::kOff) {
+    if (auto_play_ != marble::AutoPlayMode::kOff || is_replaying_) {
         auto_play_timer_->start();
     }
 }
 
 void MarbleBoardWidget::PlayAutoMove() {
     // If the board is hidden, showEvent() resumes auto play when it returns.
-    if (auto_play_ == marble::AutoPlayMode::kOff || is_animating_ ||
-        is_game_over_ || !isVisible()) {
+    if (is_animating_ || is_game_over_ || !isVisible()) {
         return;
     }
-
-    if (auto_play_ == marble::AutoPlayMode::kWin &&
-        next_planned_move_ < planned_moves_.size()) {
-        StartMoveAnimation(planned_moves_[next_planned_move_++]);
+    if (is_replaying_) {
+        PlayReplayStep();
+        return;
+    }
+    if (auto_play_ == marble::AutoPlayMode::kOff) {
         return;
     }
 

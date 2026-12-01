@@ -29,6 +29,8 @@ add_library(game_rules STATIC
   src/checkers_game.h src/checkers_game.cpp
   src/chess_ai.h src/chess_ai.cpp
   src/chess_game.h src/chess_game.cpp
+  src/marble_randomizer.h src/marble_randomizer.cpp
+  src/marble_recording.h src/marble_recording.cpp
 
 
 )
@@ -45,6 +47,7 @@ add_executable(marble_solitaire
   assets/assets.qrc
   src/checkers_widget.h src/checkers_widget.cpp
   src/chess_board_widget.h src/chess_board_widget.cpp
+  src/checkable_combo_box.h src/checkable_combo_box.cpp
 )
 target_link_libraries(marble_solitaire PRIVATE
   game_rules

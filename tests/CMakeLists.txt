@@ -22,6 +22,7 @@ add_executable(game_tests
   checkers_game_test.cpp
   chess_ai_test.cpp
   chess_game_test.cpp
+  marble_recording_test.cpp
 )
 target_link_libraries(game_tests PRIVATE
   game_rules

@@ -3,8 +3,10 @@
 
 #include <QMainWindow>
 
+#include "marble_recording.h"
 #include "marble_game.h"
 #include "chess_game.h"
+
 
 class ChessBoardWidget;          // With the other forward declarations.
 class QButtonGroup;
@@ -16,6 +18,8 @@ class QWidget;
 class CheckersWidget;
 class MarbleBoardWidget;
 class TicTacToeWidget;
+class QCheckBox;
+class CheckableComboBox;
 
 // Top-level application window.
 //
@@ -48,6 +52,7 @@ private:
         kCheckers = 6,
         kChessSetup = 7,
         kChessGame = 8,
+        kMarbleReplay = 9,
     };
 
 private slots:
@@ -61,12 +66,17 @@ private slots:
     void StartGameWithX();
     void StartGameWithO();
 
+    // Marble Solitaire
     void StartMarbleGame();
+    void ShowMarbleResult(marble::Outcome outcome);
+    void ShowMarbleReplayPage();
+    void StartMarbleReplay();
+    void DeleteCheckedRecordings();
+    void LeaveMarbleGame();
+    void ShowReplayProgress(int step, int total, const QString& description);
 
     // Checkers setup page.
     void StartCheckersGame();
-
-    void ShowMarbleResult(marble::Outcome outcome);
 
     // Chess.
     void ShowChessSetupPage();
@@ -86,6 +96,9 @@ private:
     QWidget* CreateCheckersPage();
     QWidget* CreateChessSetupPage();
     QWidget* CreateChessGamePage();
+    QWidget* CreateMarbleReplayPage();
+
+    void RefreshMarbleRecordings();
 
     // Shows one page and logs the transition.
     void ShowPage(Page page);
@@ -142,6 +155,17 @@ private:
     QPushButton* marble_game_back_button_ = nullptr;
     QLabel* marble_result_headline_label_ = nullptr;
     QLabel* marble_result_detail_label_ = nullptr;
+
+    // Marble solitaire recording and replay.
+    marble::RecordingStore marble_recordings_;
+    QCheckBox* marble_record_checkbox_ = nullptr;
+    QPushButton* marble_replay_button_ = nullptr;
+    QPushButton* marble_randomize_button_ = nullptr;
+    CheckableComboBox* marble_recording_combo_ = nullptr;
+    QPushButton* marble_replay_start_button_ = nullptr;
+    QPushButton* marble_replay_delete_button_ = nullptr;
+    QLabel* marble_replay_message_label_ = nullptr;
+    bool is_marble_replay_ = false;  // The game page is showing a replay.
 
     // Checkers setup page.
     QButtonGroup* checkers_opponent_group_ = nullptr;
