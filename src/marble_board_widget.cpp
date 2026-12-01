@@ -151,6 +151,8 @@ void MarbleBoardWidget::StartGame(marble::BoardShape shape,
     auto_play_timer_->stop();
     is_animating_ = false;
     is_game_over_ = false;
+    is_replaying_ = false;      // NEW (see below)
+    is_recording_ = false;      // NEW: clear any recording from the last game
     slide_progress_ = 0.0;
     exit_progress_ = 0.0;
     StopEffects();
@@ -161,6 +163,8 @@ void MarbleBoardWidget::StartGame(marble::BoardShape shape,
     next_planned_move_ = 0;
 
     game_.Reset(shape, start, scale);
+    BeginRecording(shape, scale);   // NEW: must come after Reset() so the
+    // start hole and initial layout are captured
     if (auto_play_ == marble::AutoPlayMode::kWin) {
         planned_moves_ = marble::FindBestSolution(game_).moves;
     }
